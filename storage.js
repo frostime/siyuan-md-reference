@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 const ATTR_KEY = 'custom-data-assets';
 /* 首次加载时把块高度抬到舒适阅读的下限。
    用 custom- 属性记住已修过，之后用户手动缩小不再回弹。 */
@@ -18,10 +20,10 @@ async function apiJson(path, body) {
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
-    throw new Error(`${path} 返回了非 JSON 响应`);
+    throw new Error(t('nonJsonResponse', { path }));
   }
   if (!response.ok || !json || json.code !== 0) {
-    throw new Error(json?.msg || `${path} 失败 (${response.status})`);
+    throw new Error(json?.msg || t('requestFailed', { path, status: response.status }));
   }
   return json.data;
 }
@@ -61,7 +63,7 @@ export function isManagedAssetPath(path) {
 
 export async function readAsset(assetPath) {
   if (!isManagedAssetPath(assetPath)) {
-    throw new Error('custom-data-assets 不是当前挂件管理的 JSON 资源');
+    throw new Error(t('invalidManagedAssetPath'));
   }
   const response = await fetch('/api/file/getFile', {
     method: 'POST',
@@ -75,7 +77,7 @@ export async function readAsset(assetPath) {
   let json = null;
   try { json = text ? JSON.parse(text) : null; } catch {}
   if (json?.code === 404) return null;
-  throw new Error(json?.msg || `读取资源失败 (${response.status})`);
+  throw new Error(json?.msg || t('readAssetFailed', { status: response.status }));
 }
 
 async function uploadDataAsset(blockId, data) {
@@ -94,17 +96,17 @@ async function uploadDataAsset(blockId, data) {
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
-    throw new Error('/api/asset/upload 返回了非 JSON 响应');
+    throw new Error(t('uploadNonJson'));
   }
   if (!response.ok || !json || json.code !== 0) {
-    throw new Error(json?.msg || `资源上传失败 (${response.status})`);
+    throw new Error(json?.msg || t('uploadFailed', { status: response.status }));
   }
 
   const errFiles = json.data?.errFiles || [];
-  if (errFiles.length) throw new Error(`资源上传失败：${errFiles.join(', ')}`);
+  if (errFiles.length) throw new Error(t('uploadFailedFiles', { files: errFiles.join(', ') }));
   const succMap = json.data?.succMap || {};
   const assetPath = String(succMap[filename] || Object.values(succMap)[0] || '');
-  if (!isManagedAssetPath(assetPath)) throw new Error('资源上传返回了异常路径');
+  if (!isManagedAssetPath(assetPath)) throw new Error(t('uploadBadPath'));
   return assetPath;
 }
 
@@ -140,13 +142,13 @@ export function createEmptyData(blockId) {
 
 export function normalizeData(value, blockId) {
   if (!value || typeof value !== 'object' || !Array.isArray(value.items)) {
-    throw new Error('Markdown Reference 数据格式无效');
+    throw new Error(t('invalidData'));
   }
   if (Number(value.schemaVersion) !== SCHEMA_VERSION) {
-    throw new Error(`不支持的数据版本：${value.schemaVersion}`);
+    throw new Error(t('unsupportedSchema', { version: value.schemaVersion }));
   }
   if (String(value.ownerBlockId || '') !== blockId) {
-    throw new Error('资源 ownerBlockId 与当前挂件不一致');
+    throw new Error(t('ownerMismatch'));
   }
 
   const now = new Date().toISOString();
@@ -157,7 +159,7 @@ export function normalizeData(value, blockId) {
     updatedAt: String(value.updatedAt || value.createdAt || now),
     items: value.items.map(item => ({
       id: String(item?.id || newItemId()),
-      title: String(item?.title || '未命名'),
+      title: String(item?.title || t('untitled')),
       markdown: String(item?.markdown || ''),
       createdAt: String(item?.createdAt || now),
       updatedAt: String(item?.updatedAt || item?.createdAt || now),

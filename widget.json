@@ -2,7 +2,7 @@
   "name": "md-reference",
   "author": "frostime",
   "url": "https://github.com/frostime/siyuan-md-reference",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "minAppVersion": "3.8.3",
   "displayName": {
     "default": "Markdown Reference",
@@ -14,7 +14,13 @@
   },
   "readme": {
     "default": "README.md",
-    "zh-CN": "README.md"
+    "zh-CN": "README.zh-CN.md"
   },
-  "keywords": ["markdown", "reference", "AI", "挂件", "参考资料"]
+  "keywords": [
+    "markdown",
+    "reference",
+    "AI",
+    "挂件",
+    "参考资料"
+  ]
 }

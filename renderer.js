@@ -1,4 +1,5 @@
 import { getHostLuteConstructor } from './host.js';
+import { t } from './i18n.js';
 
 const MAX_MARKDOWN_BYTES = 2 * 1024 * 1024;
 // 复用思源自带的 KaTeX（内核从应用 stage 目录提供，与主编辑器同源同版本）。
@@ -32,7 +33,7 @@ function loadKatex() {
       const check = () => {
         if (window.katex?.renderToString) return resolve();
         if (Date.now() - started > 10000) {
-          return reject(new Error('KaTeX 资源加载失败，无法渲染公式'));
+          return reject(new Error(t('katexLoadFailed')));
         }
         setTimeout(check, 100);
       };
@@ -52,7 +53,7 @@ function getLute() {
   if (lute) return lute;
   const Lute = getHostLuteConstructor();
   if (!Lute?.New) {
-    throw new Error('无法访问思源前端 Lute；当前版本不支持此挂件');
+    throw new Error(t('luteUnavailable'));
   }
   lute = Lute.New();
   lute.SetSanitize(true);
@@ -165,7 +166,7 @@ async function renderMath(container) {
 export async function renderMarkdown(markdown) {
   const source = String(markdown || '');
   if (byteLength(source) > MAX_MARKDOWN_BYTES) {
-    throw new Error('单条 Markdown 超过 2 MiB，拒绝渲染');
+    throw new Error(t('markdownTooLarge'));
   }
   const html = getLute().MarkdownStr('md-reference', source);
   const container = document.createElement('div');

@@ -1,4 +1,5 @@
 import { applyHostThemeOnce, getWidgetBlockId, syncHostStyles } from './host.js';
+import { initI18n, t } from './i18n.js';
 import {
   createEmptyData,
   getAssetPathFromAttrs,
@@ -12,7 +13,9 @@ import {
 } from './storage.js';
 import { renderMarkdown } from './renderer.js';
 
+initI18n();
 const app = document.getElementById('app');
+app.textContent = t('loading');
 const state = {
   blockId: '',
   assetPath: '',
@@ -74,7 +77,7 @@ async function load() {
   syncHostStyles();
   applyHostThemeOnce();
   state.blockId = getWidgetBlockId();
-  if (!state.blockId) throw new Error('无法获取当前挂件块 ID');
+  if (!state.blockId) throw new Error(t('errNoBlockId'));
 
   const attrs = await getBlockAttrs(state.blockId);
   const assetPath = getAssetPathFromAttrs(attrs);
@@ -86,10 +89,10 @@ async function load() {
     state.data = createEmptyData(state.blockId);
   } else {
     if (!isManagedAssetPath(assetPath)) {
-      throw new Error('custom-data-assets 指向了非 Markdown Reference 资源');
+      throw new Error(t('errAssetNotManaged'));
     }
     const raw = await readAsset(assetPath);
-    if (raw === null) throw new Error('挂件引用的数据文件不存在');
+    if (raw === null) throw new Error(t('errAssetMissing'));
     state.data = normalizeData(JSON.parse(raw), state.blockId);
   }
 
@@ -108,7 +111,7 @@ async function render() {
   const tabs = state.data.items.map(entry => `
     <button class="tab${entry.id === state.activeId ? ' active' : ''}"
       draggable="true" data-action="select" data-id="${escapeHtml(entry.id)}"
-      title="${escapeHtml(entry.title)}（拖动可调整顺序）">
+      title="${escapeHtml(t('dragToReorder', { title: entry.title }))}">
       ${escapeHtml(entry.title)}
     </button>`).join('');
 
@@ -116,8 +119,8 @@ async function render() {
   if (state.editing) {
     body = `
       <div class="editor">
-        <input id="titleInput" class="title-input" value="${escapeHtml(state.draftTitle)}" placeholder="标题">
-        <textarea id="markdownInput" class="markdown-input" spellcheck="false" placeholder="粘贴 Markdown…">${escapeHtml(state.draftMarkdown)}</textarea>
+        <input id="titleInput" class="title-input" value="${escapeHtml(state.draftTitle)}" placeholder="${t('titlePlaceholder')}">
+        <textarea id="markdownInput" class="markdown-input" spellcheck="false" placeholder="${t('markdownPlaceholder')}">${escapeHtml(state.draftMarkdown)}</textarea>
       </div>`;
   } else if (item) {
     let html;
@@ -128,14 +131,14 @@ async function render() {
     }
     body = `<article id="preview" class="preview b3-typography">${html || '<p></p>'}</article>`;
   } else {
-    body = `<div class="empty"><button class="btn primary" data-action="add">＋ 添加 Markdown 参考资料</button></div>`;
+    body = `<div class="empty"><button class="btn primary" data-action="add">${t('addFirst')}</button></div>`;
   }
 
   const actions = state.editing
-    ? `<button class="btn" data-action="cancel">取消</button><button class="btn primary" data-action="save">保存</button>`
+    ? `<button class="btn" data-action="cancel">${t('cancel')}</button><button class="btn primary" data-action="save">${t('save')}</button>`
     : item
-      ? `${iconButton('add', '新建')}<span class="sep"></span>${iconButton('copy', '复制 Markdown')}${iconButton('edit', '编辑')}${moreMenu()}`
-      : iconButton('add', '新建');
+      ? `${iconButton('add', t('new'))}<span class="sep"></span>${iconButton('copy', t('copyMarkdown'))}${iconButton('edit', t('edit'))}${moreMenu()}`
+      : iconButton('add', t('new'));
 
   app.innerHTML = `
     <header class="topbar">
@@ -152,11 +155,11 @@ async function render() {
 function moreMenu() {
   return `
     <div class="menu-wrap">
-      <button class="icon-btn more" data-action="menu" title="更多" aria-label="更多"
+      <button class="icon-btn more" data-action="menu" title="${t('more')}" aria-label="${t('more')}"
         aria-haspopup="menu" aria-expanded="${state.menuOpen}">${icon('more')}</button>
       <div class="menu${state.menuOpen ? ' open' : ''}" role="menu">
-        <button role="menuitem" data-action="refresh" title="主题或字体设置变更后，重载挂件以应用新样式">${icon('refresh')}重载挂件</button>
-        <button role="menuitem" class="danger" data-action="delete">${icon('trash')}删除当前资料</button>
+        <button role="menuitem" data-action="refresh" title="${t('refreshTitle')}">${icon('refresh')}${t('reloadWidget')}</button>
+        <button role="menuitem" class="danger" data-action="delete">${icon('trash')}${t('deleteCurrent')}</button>
       </div>
     </div>`;
 }
@@ -258,11 +261,11 @@ async function applyTabOrder(domIds) {
   } catch (error) {
     state.data = snapshot;
     await render();
-    toast(`排序失败：${error.message}`, true);
+    toast(t('reorderFailed', { message: error.message }), true);
     return;
   }
   await render();
-  toast('顺序已保存');
+  toast(t('orderSaved'));
 }
 
 async function onAction(event) {
@@ -274,7 +277,7 @@ async function onAction(event) {
   }
   closeMenu();
   if (action === 'select') {
-    if (state.editing && state.dirty && !confirm('当前编辑尚未保存，确定切换吗？')) return;
+    if (state.editing && state.dirty && !confirm(t('confirmSwitchUnsaved'))) return;
     state.editing = false;
     state.editMode = '';
     state.dirty = false;
@@ -301,8 +304,8 @@ async function onAction(event) {
 }
 
 function add() {
-  if (state.editing && state.dirty && !confirm('当前编辑尚未保存，确定放弃吗？')) return;
-  state.draftTitle = `参考资料 ${state.data.items.length + 1}`;
+  if (state.editing && state.dirty && !confirm(t('confirmDiscardUnsaved'))) return;
+  state.draftTitle = t('defaultTitle', { index: state.data.items.length + 1 });
   state.draftMarkdown = '';
   state.editMode = 'new';
   state.editing = true;
@@ -323,7 +326,7 @@ function edit() {
 }
 
 async function persist() {
-  if (state.saving) throw new Error('正在保存');
+  if (state.saving) throw new Error(t('saving'));
   state.saving = true;
   try {
     state.data.updatedAt = new Date().toISOString();
@@ -343,7 +346,7 @@ async function saveEdit() {
       const id = newItemId();
       state.data.items.push({
         id,
-        title: state.draftTitle.trim() || '未命名',
+        title: state.draftTitle.trim() || t('untitled'),
         markdown: state.draftMarkdown,
         createdAt: now,
         updatedAt: now,
@@ -351,8 +354,8 @@ async function saveEdit() {
       state.activeId = id;
     } else {
       const item = currentItem();
-      if (!item) throw new Error('当前资料不存在');
-      item.title = state.draftTitle.trim() || '未命名';
+      if (!item) throw new Error(t('currentItemMissing'));
+      item.title = state.draftTitle.trim() || t('untitled');
       item.markdown = state.draftMarkdown;
       item.updatedAt = now;
     }
@@ -362,19 +365,19 @@ async function saveEdit() {
     state.editMode = '';
     state.dirty = false;
     await render();
-    toast('已保存');
+    toast(t('saved'));
   } catch (error) {
     state.data = snapshot;
     state.activeId = oldActive;
     state.dirty = true;
     await render();
-    toast(`保存失败：${error.message}`, true);
+    toast(t('saveFailed', { message: error.message }), true);
   }
 }
 
 async function deleteItem() {
   const item = currentItem();
-  if (!item || state.saving || !confirm(`删除“${item.title}”？`)) return;
+  if (!item || state.saving || !confirm(t('confirmDelete', { title: item.title }))) return;
   const snapshot = structuredClone(state.data);
   const oldActive = state.activeId;
   const index = state.data.items.findIndex(entry => entry.id === item.id);
@@ -383,12 +386,12 @@ async function deleteItem() {
   try {
     await persist();
     await render();
-    toast('已删除');
+    toast(t('deleted'));
   } catch (error) {
     state.data = snapshot;
     state.activeId = oldActive;
     await render();
-    toast(`删除失败：${error.message}`, true);
+    toast(t('deleteFailed', { message: error.message }), true);
   }
 }
 
@@ -397,9 +400,9 @@ async function copyMarkdown() {
   if (!item) return;
   try {
     await navigator.clipboard.writeText(item.markdown);
-    toast('Markdown 已复制');
+    toast(t('markdownCopied'));
   } catch (error) {
-    toast(`复制失败：${error.message}`, true);
+    toast(t('copyFailed', { message: error.message }), true);
   }
 }
 
@@ -418,5 +421,5 @@ window.addEventListener('blur', closeMenu);
 
 load().catch(error => {
   app.setAttribute('aria-busy', 'false');
-  app.innerHTML = `<div class="fatal"><strong>Markdown Reference 加载失败</strong><div>${escapeHtml(error.message)}</div></div>`;
+  app.innerHTML = `<div class="fatal"><strong>${t('fatalTitle')}</strong><div>${escapeHtml(error.message)}</div></div>`;
 });
