@@ -52,7 +52,7 @@ button { color: inherit; }
    textarea 禁用手动拉伸（尺寸跟随挂件视口） */
 .markdown-input { flex: 1; min-height: 0; resize: none; padding: 10px; font-family: var(--b3-font-family-code, ui-monospace, SFMono-Regular, Consolas, monospace); line-height: 1.55; tab-size: 2; }
 .title-input:focus, .markdown-input:focus { border-color: var(--b3-theme-primary, #4285f4); }
-.preview { padding: 12px 16px 20px; line-height: var(--mdr-line-height); overflow-wrap: anywhere; }
+.preview { padding: 12px 16px 20px; font-size: var(--b3-font-size-editor, var(--mdr-font-size)); line-height: var(--mdr-line-height); overflow-wrap: anywhere; }
 .preview > :first-child { margin-top: 0; }
 .preview > :last-child { margin-bottom: 0; }
 .preview h1, .preview h2, .preview h3, .preview h4, .preview h5, .preview h6 { line-height: 1.35; margin: 1.2em 0 .55em; font-weight: 600; }

@@ -91,11 +91,17 @@ export function applyHostThemeOnce() {
       if (value) target.setProperty(name, value);
     }
 
-    const editor = parentDocument.querySelector('.protyle-wysiwyg, .b3-typography');
+    /* 字号以思源根变量/配置为准；.b3-typography 在思源里是固定 16px 的静态预览类，不能用于猜编辑器字号 */
+    const configuredSize = Number(window.parent?.siyuan?.config?.editor?.fontSize);
+    const editorFontSize = sourceStyle.getPropertyValue('--b3-font-size-editor').trim()
+      || (configuredSize > 0 ? `${configuredSize}px` : '');
+    if (editorFontSize) target.setProperty('--mdr-font-size', editorFontSize);
+
+    const editor = parentDocument.querySelector('.protyle-wysiwyg');
     if (editor) {
       const cs = window.parent.getComputedStyle(editor);
       if (cs.fontFamily) target.setProperty('--mdr-font-family', cs.fontFamily);
-      if (cs.fontSize) target.setProperty('--mdr-font-size', cs.fontSize);
+      if (!editorFontSize && cs.fontSize) target.setProperty('--mdr-font-size', cs.fontSize);
       if (cs.lineHeight) target.setProperty('--mdr-line-height', cs.lineHeight);
     }
   } catch {
