@@ -17,6 +17,7 @@
 1. 渲染效果和当前主题保持一致
 2. 支持 Latex 公式渲染
 3. 支持多 Tab
+4. 支持导出数据文件与 Markdown 文件
 
 ![](./assets/example-A.webp)
 

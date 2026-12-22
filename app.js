@@ -11,6 +11,7 @@ import {
   readAsset,
   saveData,
 } from './storage.js';
+import { buildAllMarkdown, safeFilename, saveExportFile } from './exporter.js';
 import { renderMarkdown } from './renderer.js';
 
 initI18n();
@@ -27,6 +28,7 @@ const state = {
   draftMarkdown: '',
   dirty: false,
   saving: false,
+  exporting: false,
   toastTimer: 0,
   tabsScroll: 0,
   menuOpen: false,
@@ -48,6 +50,9 @@ const ICONS = {
   edit: '<path d="M4 20h4L20 8a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="M13.5 5.5l5 5"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   trash: '<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
+  json: '<path d="M9 4c-2 0-2.5 1-2.5 2.5v2C6.5 10 6 11 4 11c2 0 2.5 1 2.5 2.5v2C6.5 17 7 18 9 18"/><path d="M15 4c2 0 2.5 1 2.5 2.5v2c0 1.5.5 2.5 2.5 2.5-2 0-2.5 1-2.5 2.5v2c0 1.5-.5 2.5-2.5 2.5"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M10 12h4M10 16h4"/>',
+  files: '<path d="M8 3h9l3 3v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/><path d="M15 3v4h4"/>',
 };
 
 function icon(name) {
@@ -158,6 +163,10 @@ function moreMenu() {
       <button class="icon-btn more" data-action="menu" title="${t('more')}" aria-label="${t('more')}"
         aria-haspopup="menu" aria-expanded="${state.menuOpen}">${icon('more')}</button>
       <div class="menu${state.menuOpen ? ' open' : ''}" role="menu">
+        <button role="menuitem" data-action="exportJson">${icon('json')}${t('exportDataFile')}</button>
+        <button role="menuitem" data-action="exportCurrentMd">${icon('file')}${t('exportCurrentMd')}</button>
+        <button role="menuitem" data-action="exportAllMd">${icon('files')}${t('exportAllMd')}</button>
+        <div class="menu-sep"></div>
         <button role="menuitem" data-action="refresh" title="${t('refreshTitle')}">${icon('refresh')}${t('reloadWidget')}</button>
         <button role="menuitem" class="danger" data-action="delete">${icon('trash')}${t('deleteCurrent')}</button>
       </div>
@@ -301,6 +310,9 @@ async function onAction(event) {
   if (action === 'save') return saveEdit();
   if (action === 'delete') return deleteItem();
   if (action === 'copy') return copyMarkdown();
+  if (action === 'exportJson') return exportDataFile();
+  if (action === 'exportCurrentMd') return exportCurrentItem();
+  if (action === 'exportAllMd') return exportAllItems();
 }
 
 function add() {
@@ -393,6 +405,57 @@ async function deleteItem() {
     await render();
     toast(t('deleteFailed', { message: error.message }), true);
   }
+}
+
+async function runExport(createFile) {
+  if (state.exporting) return;
+  state.exporting = true;
+  try {
+    const file = await createFile();
+    const result = await saveExportFile(file);
+    if (result.status === 'canceled') return;
+    toast(t(result.status === 'saved' ? 'exportSaved' : 'exportStarted', { filename: file.filename }));
+  } catch (error) {
+    toast(t('exportFailed', { message: error.message }), true);
+  } finally {
+    state.exporting = false;
+  }
+}
+
+function exportDataFile() {
+  return runExport(async () => {
+    if (!state.assetPath) throw new Error(t('errAssetMissing'));
+    const raw = await readAsset(state.assetPath);
+    if (raw === null) throw new Error(t('errAssetMissing'));
+    return {
+      filename: `md-reference-${state.blockId}.json`,
+      content: raw,
+      type: 'json',
+    };
+  });
+}
+
+function exportCurrentItem() {
+  return runExport(() => {
+    const item = currentItem();
+    if (!item) throw new Error(t('currentItemMissing'));
+    return {
+      filename: `${safeFilename(item.title)}.md`,
+      content: item.markdown,
+      type: 'md',
+    };
+  });
+}
+
+function exportAllItems() {
+  return runExport(() => {
+    if (!state.data.items.length) throw new Error(t('currentItemMissing'));
+    return {
+      filename: `md-reference-${state.blockId}.md`,
+      content: buildAllMarkdown(state.data.items),
+      type: 'md',
+    };
+  });
 }
 
 async function copyMarkdown() {

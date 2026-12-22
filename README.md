@@ -17,6 +17,7 @@ Features:
 1. Matches the rendering style of the current theme
 2. Supports LaTeX math rendering
 3. Supports multiple tabs
+4. Supports exporting the data file or Markdown files
 
 ![](./assets/example-A.webp)
 
