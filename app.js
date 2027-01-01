@@ -32,6 +32,10 @@ const state = {
   toastTimer: 0,
   tabsScroll: 0,
   menuOpen: false,
+  outlineOpen: false,
+  outline: [],
+  outlineTotal: 0,
+  activeHeadingId: '',
 };
 
 function escapeHtml(value) {
@@ -47,6 +51,7 @@ const ICONS = {
   add: '<path d="M12 5v14M5 12h14"/>',
   refresh: '<path d="M20 5v6h-6"/><path d="M20.5 11a8.5 8.5 0 1 0-1.2 5.4"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  outline: '<path d="M4 6h.01M4 12h.01M4 18h.01M9 6h11M9 12h11M9 18h11"/>',
   edit: '<path d="M4 20h4L20 8a2.83 2.83 0 0 0-4-4L4 16v4Z"/><path d="M13.5 5.5l5 5"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   trash: '<path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
@@ -121,6 +126,10 @@ async function render() {
     </button>`).join('');
 
   let body;
+  let outlinePanel = '';
+  state.outline = [];
+  state.outlineTotal = 0;
+  state.activeHeadingId = '';
   if (state.editing) {
     body = `
       <div class="editor">
@@ -130,19 +139,28 @@ async function render() {
   } else if (item) {
     let html;
     try {
-      html = await renderMarkdown(item.markdown);
+      const rendered = await renderMarkdown(item.markdown);
+      html = rendered.html;
+      state.outline = buildOutlineTree(rendered.outline);
+      state.outlineTotal = rendered.outline.length;
+      state.activeHeadingId = rendered.outline[0]?.id || '';
     } catch (error) {
       html = `<div class="render-error">${escapeHtml(error.message)}</div>`;
     }
     body = `<article id="preview" class="preview b3-typography">${html || '<p></p>'}</article>`;
+    if (state.outline.length) outlinePanel = outlinePanelHtml();
   } else {
     body = `<div class="empty"><button class="btn primary" data-action="add">${t('addFirst')}</button></div>`;
   }
 
+  const outlineButton = state.outline.length
+    ? `<button class="icon-btn${state.outlineOpen ? ' active' : ''}" data-action="outline" title="${t('outline')}" aria-label="${t('outline')}" aria-expanded="${state.outlineOpen}">${icon('outline')}</button>`
+    : '';
+
   const actions = state.editing
     ? `<button class="btn" data-action="cancel">${t('cancel')}</button><button class="btn primary" data-action="save">${t('save')}</button>`
     : item
-      ? `${iconButton('add', t('new'))}<span class="sep"></span>${iconButton('copy', t('copyMarkdown'))}${iconButton('edit', t('edit'))}${moreMenu()}`
+      ? `${iconButton('add', t('new'))}${iconButton('edit', t('edit'))}<span class="sep"></span>${iconButton('copy', t('copyMarkdown'))}${outlineButton}${moreMenu()}`
       : iconButton('add', t('new'));
 
   app.innerHTML = `
@@ -150,11 +168,147 @@ async function render() {
       <div class="tabs">${tabs}</div>
       ${actions}
     </header>
-    <main class="content">${body}</main>`;
+    <div class="content-wrap">
+      <main class="content">${body}</main>
+      ${outlinePanel}
+    </div>`;
   app.setAttribute('aria-busy', 'false');
   const tabsEl = app.querySelector('.tabs');
   if (tabsEl) tabsEl.scrollLeft = state.tabsScroll;
   bindEvents();
+}
+
+/* ---------- 大纲：标题 → 层级树 → 折叠列表 / 跳转 / 滚动高亮 ---------- */
+
+function buildOutlineTree(entries) {
+  const root = { level: 0, depth: -1, children: [] };
+  const stack = [root];
+  for (const entry of entries) {
+    const node = { ...entry, depth: 0, collapsed: false, children: [] };
+    while (stack.length > 1 && stack[stack.length - 1].level >= node.level) stack.pop();
+    const parent = stack[stack.length - 1];
+    parent.children.push(node);
+    node.depth = parent.depth + 1;
+    stack.push(node);
+  }
+  /* 默认展开到 h3：h3 及更深的有子项节点默认折叠，h4 起初始隐藏。 */
+  const applyDefaultCollapsed = nodes => {
+    for (const node of nodes) {
+      node.collapsed = node.children.length > 0 && node.level >= 3;
+      applyDefaultCollapsed(node.children);
+    }
+  };
+  applyDefaultCollapsed(root.children);
+  return root.children;
+}
+
+function findOutlineNode(nodes, id) {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = findOutlineNode(node.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function outlineListHtml(nodes) {
+  return nodes.map(node => {
+    const active = node.id === state.activeHeadingId;
+    const foldLabel = t(node.collapsed ? 'expand' : 'collapse');
+    const fold = node.children.length
+      ? `<button class="outline-fold${node.collapsed ? ' collapsed' : ''}" data-outline-fold="${node.id}" title="${foldLabel}" aria-label="${foldLabel}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+      : '<span class="outline-fold-spacer"></span>';
+    const row = `
+      <div class="outline-row${active ? ' active' : ''}" role="treeitem" aria-level="${node.depth + 1}"
+        data-outline-id="${node.id}" data-level="${node.level}" tabindex="0"
+        title="${escapeHtml(node.text)}" style="padding-left:${6 + node.depth * 12}px">
+        ${fold}<span class="outline-text">${escapeHtml(node.text)}</span>
+      </div>`;
+    return row + (node.collapsed ? '' : outlineListHtml(node.children));
+  }).join('');
+}
+
+function outlinePanelHtml() {
+  return `
+    <aside id="outlinePanel" class="outline-panel" aria-label="${t('outline')}"${state.outlineOpen ? '' : ' hidden'}>
+      <div class="outline-head">
+        <span class="outline-title">${t('outline')}</span>
+        <span class="outline-count">${t('outlineCount', { count: state.outlineTotal })}</span>
+        <button class="outline-close" data-action="outlineClose" title="${t('close')}" aria-label="${t('close')}">×</button>
+      </div>
+      <div class="outline-body" id="outlineList">${outlineListHtml(state.outline)}</div>
+    </aside>`;
+}
+
+function syncOutlinePanel() {
+  const panel = document.getElementById('outlinePanel');
+  if (panel) panel.hidden = !state.outlineOpen;
+  const btn = app.querySelector('[data-action="outline"]');
+  btn?.classList.toggle('active', state.outlineOpen);
+  btn?.setAttribute('aria-expanded', String(state.outlineOpen));
+  if (!state.outlineOpen) return;
+  const activeRow = app.querySelector('.outline-row.active');
+  if (activeRow) requestAnimationFrame(() => scrollOutlineRowIntoView(activeRow));
+}
+
+function scrollOutlineRowIntoView(row) {
+  const body = document.getElementById('outlineList');
+  if (!body) return;
+  const rowRect = row.getBoundingClientRect();
+  if (!rowRect.height) return;
+  const bodyRect = body.getBoundingClientRect();
+  if (rowRect.top < bodyRect.top) body.scrollTop -= (bodyRect.top - rowRect.top) + 6;
+  else if (rowRect.bottom > bodyRect.bottom) body.scrollTop += (rowRect.bottom - bodyRect.bottom) + 6;
+}
+
+function jumpToHeading(id) {
+  const contentEl = app.querySelector('.content');
+  const target = document.getElementById(id);
+  if (!contentEl || !target) return;
+  const delta = target.getBoundingClientRect().top - contentEl.getBoundingClientRect().top;
+  contentEl.scrollTo({ top: contentEl.scrollTop + delta - 12, behavior: 'smooth' });
+}
+
+function updateActiveHeading() {
+  const contentEl = app.querySelector('.content');
+  if (!contentEl) return;
+  const headings = [...contentEl.querySelectorAll('.preview h1, .preview h2, .preview h3, .preview h4, .preview h5, .preview h6')];
+  if (!headings.length) return;
+  const threshold = contentEl.getBoundingClientRect().top + 24;
+  let activeId = headings[0].id;
+  for (const heading of headings) {
+    if (heading.getBoundingClientRect().top <= threshold) activeId = heading.id;
+    else break;
+  }
+  if (activeId === state.activeHeadingId) return;
+  state.activeHeadingId = activeId;
+  app.querySelectorAll('.outline-row').forEach(row => {
+    row.classList.toggle('active', row.dataset.outlineId === activeId);
+  });
+  const activeRow = app.querySelector('.outline-row.active');
+  if (activeRow) scrollOutlineRowIntoView(activeRow);
+}
+
+function onOutlineClick(event) {
+  const fold = event.target.closest?.('[data-outline-fold]');
+  if (fold) {
+    const node = findOutlineNode(state.outline, fold.dataset.outlineFold);
+    if (!node) return;
+    node.collapsed = !node.collapsed;
+    const list = document.getElementById('outlineList');
+    if (list) list.innerHTML = outlineListHtml(state.outline);
+    return;
+  }
+  const row = event.target.closest?.('[data-outline-id]');
+  if (row) jumpToHeading(row.dataset.outlineId);
+}
+
+function onOutlineKeydown(event) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const row = event.target.closest?.('[data-outline-id]');
+  if (!row || event.target.closest('[data-outline-fold]')) return;
+  event.preventDefault();
+  jumpToHeading(row.dataset.outlineId);
 }
 
 function moreMenu() {
@@ -190,6 +344,21 @@ function bindEvents() {
   tabsEl?.addEventListener('dragstart', onTabDragStart);
   tabsEl?.addEventListener('dragover', onTabDragOver);
   tabsEl?.addEventListener('dragend', onTabDragEnd);
+  const contentEl = app.querySelector('.content');
+  if (contentEl) {
+    let scheduled = false;
+    contentEl.addEventListener('scroll', () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        updateActiveHeading();
+      });
+    });
+  }
+  const outlineEl = document.getElementById('outlinePanel');
+  outlineEl?.addEventListener('click', onOutlineClick);
+  outlineEl?.addEventListener('keydown', onOutlineKeydown);
   document.getElementById('titleInput')?.addEventListener('input', event => {
     state.draftTitle = event.target.value;
     state.dirty = true;
@@ -296,6 +465,16 @@ async function onAction(event) {
   }
   if (action === 'refresh') {
     window.location.reload();
+    return;
+  }
+  if (action === 'outline') {
+    state.outlineOpen = !state.outlineOpen;
+    syncOutlinePanel();
+    return;
+  }
+  if (action === 'outlineClose') {
+    state.outlineOpen = false;
+    syncOutlinePanel();
     return;
   }
   if (action === 'add') return add();
@@ -470,13 +649,19 @@ async function copyMarkdown() {
 }
 
 document.addEventListener('click', event => {
-  if (!state.menuOpen) return;
-  if (event.target.closest?.('.menu-wrap')) return;
-  closeMenu();
+  if (state.menuOpen && !event.target.closest?.('.menu-wrap')) closeMenu();
+  if (!state.outlineOpen) return;
+  if (event.target.closest?.('#outlinePanel, [data-action="outline"]')) return;
+  state.outlineOpen = false;
+  syncOutlinePanel();
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') closeMenu();
+  if (event.key !== 'Escape') return;
+  closeMenu();
+  if (!state.outlineOpen) return;
+  state.outlineOpen = false;
+  syncOutlinePanel();
 });
 
 // 点击挂件外部时 iframe 内的 document 收不到 click，只能靠失焦收起菜单。

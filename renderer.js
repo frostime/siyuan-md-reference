@@ -163,6 +163,17 @@ async function renderMath(container) {
   }
 }
 
+/* 给标题写入稳定的锚点 id，并按文档顺序抽取大纲条目。
+   不依赖 Lute 的 SetHeadingID，避免与 Markdown 原文里的 #anchor 冲突。 */
+function collectOutline(container) {
+  const headings = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+  return headings.map((el, index) => {
+    const id = `mdr-h-${index}`;
+    el.id = id;
+    return { id, level: Number(el.tagName[1]), text: el.textContent.trim() };
+  });
+}
+
 export async function renderMarkdown(markdown) {
   const source = String(markdown || '');
   if (byteLength(source) > MAX_MARKDOWN_BYTES) {
@@ -171,6 +182,7 @@ export async function renderMarkdown(markdown) {
   const html = getLute().MarkdownStr('md-reference', source);
   const container = document.createElement('div');
   container.innerHTML = sanitizeHtml(String(html || ''));
+  const outline = collectOutline(container);
   await renderMath(container);
-  return container.innerHTML;
+  return { html: container.innerHTML, outline };
 }
